@@ -17,10 +17,10 @@ Displays your **Gakumas DMM** game status as Discord activity in real time.
 ## Installation
 
 1. Close the game.
-2. Extract the ZIP from Releases.
+2. Download the ZIP from [Releases](https://github.com/sino87/Gakumas-RPC-DMM/releases) and extract it.
 3. Run `GakumasRpcSetup.exe` to install.
 
-See [Architecture](docs/architecture.md) and [Building and releasing](docs/maintenance.md) for technical details.
+See [Architecture](docs/architecture.md) for how it works and [Building and releasing](docs/maintenance.md) for build instructions.
 
 ## License
 

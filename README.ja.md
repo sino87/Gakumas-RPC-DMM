@@ -5,7 +5,7 @@
 
 [English](README.md) | 日本語
 
-**DMM版学マス** のゲームステータスを、リアルタイムでDiscordアクティビティに表示します。
+**DMM版学マス** のプレイ状況をリアルタイムでDiscordのアクティビティに表示します。
 
 ## 要件
 
@@ -17,7 +17,7 @@
 ## インストール
 
 1. ゲームを終了する。
-2. ReleasesのZIPを展開する。
+2. [Releases](https://github.com/sino87/Gakumas-RPC-DMM/releases)からZIPをダウンロードして展開する。
 3. `GakumasRpcSetup.exe` を実行してインストールする。
 
 内部の仕組みは [技術解説](docs/architecture.ja.md)、ビルド手順は [ビルドとリリース](docs/maintenance.ja.md) を参照してください。

@@ -2,9 +2,9 @@
 
 English | [日本語](architecture.ja.md)
 
-Gakumas RPC DMM uses information read by Gakumas State to show gameplay status through Discord Rich Presence. It derives text, images, and playback timestamps from the current screen and game progress, then sends them to the Discord desktop app.
+Gakumas RPC DMM uses game state read by Gakumas State to choose display text, images, and playback timestamps, then sends them to Discord Rich Presence.
 
-This document explains how RPC turns read results into activity and updates Discord. See [Building and releasing](maintenance.md) for build and distribution instructions, and the [translation guide](../locales/README.md) for editing display text.
+See [Building and releasing](maintenance.md) for build and distribution instructions.
 
 ## Responsibilities of State and RPC
 
@@ -14,18 +14,16 @@ flowchart LR
     subgraph RPC[RPC process]
         direction TB
         Reader["Read game state<br/>GameStateReader"]
-        Display["Build activity<br/>Decide whether to defer updates"]
+        Display["Build activity<br/>Check screen transitions"]
         Send["Set timestamps and images<br/>Send changes"]
         Reader --> Display --> Send
     end
     Source --> RPC --> Discord[Discord desktop app]
 ```
 
-State reads in-game objects and writes their data to JSON. It also provides a library for external applications to read that JSON as C# data. RPC uses the library to decide what Discord should display and when to update it.
+State's Probe is the reader DLL that runs inside the game. It writes game state to `probe-result.json`, which RPC reads through State's `GameStateReader`. See [State's architecture](https://github.com/sino87/Gakumas-State/blob/main/docs/architecture.md) for how game state is acquired.
 
-State is included as the `Gakumas-State/` submodule. RPC records the State repository URL in [`.gitmodules`](../.gitmodules) and the selected commit in its Git index and commits. [`GakumasDiscordPresence.csproj`](../src/GakumasDiscordPresence/GakumasDiscordPresence.csproj) references the submodule's `GakumasGameState` through a `ProjectReference`. The build script also uses this submodule for the Probe and shared installation code, and records its commit in the package manifest.
-
-RPC bundles the Probe, the reader DLL that runs inside the game, and Unity Doorstop, which loads it. The State CLI or TUI does not need to run for RPC to work. If both products are installed for the same game, they share the Probe. [State's architecture](https://github.com/sino87/Gakumas-State/blob/main/docs/architecture.md) explains game-state acquisition and shared-file management.
+State's source is in the `Gakumas-State/` submodule. RPC references its libraries and bundles the Probe and Unity Doorstop. When State and RPC are installed for the same game, they share the Probe.
 
 ## Projects and startup
 
@@ -46,13 +44,13 @@ Startup registration is stored in the current user's registry under `Software\Mi
 
 ### Main application
 
-[`GakumasDiscordPresence/Program.cs`](../src/GakumasDiscordPresence/Program.cs) loads language settings and arguments, then checks that the specified directory contains `gakumas.exe`. When connecting to Discord, it uses a named Mutex to prevent duplicate instances with the same Application ID. It then initializes `DiscordRpcClient`, the sender, and `PresenceSession`.
+[`GakumasDiscordPresence/Program.cs`](../src/GakumasDiscordPresence/Program.cs) loads language settings and arguments, then checks that the specified directory contains `gakumas.exe`. When connecting to Discord, it uses a named Mutex to prevent duplicate instances with the same Application ID.
 
 State monitoring through `PresenceSession` runs alongside the tray UI. The tray UI runs on a Windows Forms STA thread. When either component exits, it requests cancellation of the other and waits for both to finish.
 
 ## Building activity from read results
 
-[`Activity.cs`](../src/GakumasDiscordPresence/Activity.cs) takes a `GameStateReadResult` and builds an `Activity` describing what Discord should display. `PresenceSession`, described below, decides whether to send it.
+[`Activity.cs`](../src/GakumasDiscordPresence/Activity.cs) builds an `Activity` from State's `GameStateReadResult`.
 
 | `Activity` value | Purpose |
 | --- | --- |
@@ -63,13 +61,11 @@ State monitoring through `PresenceSession` runs alongside the tray UI. The tray 
 | `Playback` | Playback target ID, position, duration, and speed |
 | `ProduceAuditionStage` / `ProduceCountdownStage` | Audition stages used to decide whether an update is appropriate during a screen transition |
 
-For a `Ready` result, activity selection checks replays, produce lives, music, videos, commu, menus and navigation paths, and the current scene in order. For example, ordinary auditions and replays use the same Presenter, but ranking replays prioritize ranking information. Lives during produce retain the scenario name.
+Activity depends on the current screen, whether a replay is playing, and where the screen was opened from. Ranking replays prioritize ranking information even though they use the same audition screen. Lives after produce retain the scenario name.
 
-During produce, `Details` contains the scenario name and difficulty, while `State` contains the character name and progress. Depending on progress, it shows the interval, H.I.F. audition results, evaluation, audition completion, audition name, or time remaining until the next audition. Preparation screens use the scenario information read from that screen.
+During produce, `Details` contains the scenario name and difficulty, while `State` contains the character name and progress. As produce progresses, it shows the time remaining until the next audition, audition name, completion, interval, H.I.F. audition results, or produce evaluation. Preparation screens use the scenario information read from that screen.
 
 ### When information is unavailable
-
-In normal mode, activity depends on the read status:
 
 | Read result | Activity |
 | --- | --- |
@@ -80,44 +76,42 @@ In normal mode, activity depends on the read status:
 
 During screen transitions, RPC may retain the previous activity instead of sending this result immediately. The conditions for deferring updates are described below.
 
-With `--screen-title`, the acquired `ForegroundTitle` is used directly as display text. This mode does not generate normal activity or defer updates during screen transitions.
-
 ### Text and images
 
 Text read from the game is trimmed and has `nobr` and `size` tags removed before use. Long strings are truncated to at most 128 UTF-16 code units without splitting surrogate pairs. Multiple values in `State` are joined with the separator defined by `activity.stateParts` in the locale dictionary.
 
 For single-character display text, `FormatDetails()` appends a zero-width space before sending.
 
-If the character ID is in the image mapping and a name is available, the image key is `small_image-<character-ID>`. The large image uses `icon-1`. Character images are in [`assets/discord/small_image/`](../assets/discord/small_image/). See [Discord images](maintenance.md#discord-images) for registration keys.
+If the character ID is in the image mapping and a name is available, the image key is `small_image-<character-ID>`. The large image uses `icon-1`. See [Discord images](maintenance.md#discord-images) for image files and registration instructions.
 
-## Retaining activity during screen transitions
+## Activity during screen transitions
 
-Screen names or progress may briefly become unavailable while screens change. [`PresenceTransition.cs`](../src/GakumasDiscordPresence/PresenceTransition.cs) defers updates when previous activity exists and one of the following conditions applies. If the game's start time changes, it resets the recorded activity state and audition information.
+Screen names or progress may briefly become unavailable while screens change. When previous activity exists, [`PresenceTransition.cs`](../src/GakumasDiscordPresence/PresenceTransition.cs) retains it and defers updates under the following conditions:
 
 | Reason for deferring | Condition |
 | --- | --- |
 | `Loading` | `SimpleLoadingView` is visible |
 | `ScreenOpening` | The acquired Presenter belongs to a scene or window, and the individual screen is not yet identifiable |
-| `AuditionUnavailableForSelection` | The next activity would show the countdown to the previously displayed audition, but the screen, progress stage, and choices needed to select it are not all available |
+| `AuditionUnavailableForSelection` | The countdown to the previously displayed audition reappears, but the screen, progress stage, and choices do not indicate that the audition can be selected |
 | `AuditionNamePending` | Screens are changing on the day of the same audition, and the information needed to display its name is not yet available |
 | `AuditionCompleting` | A post-audition event is in progress, while progress data still refers to the same audition |
 
 Audition-related checks also require `ProduceId` and `IdolCardId` to match the previous result. This prevents audition information from a previous produce run from being reused in a new run.
 
-While an update is deferred, both Discord activity and `lastResult` remain unchanged. There is no time limit: updates resume when the next read result no longer meets the conditions. A `Stale` or `ReadFailed` result also ends the hold and switches to activity appropriate for that status.
+While an update is deferred, both Discord activity and `lastResult` remain unchanged. There is no fixed timeout; updates resume when the conditions no longer apply. A `Stale` or `ReadFailed` result also ends the hold and switches to activity appropriate for that status. If the game's start time changes, the previous activity and recorded audition information are reset.
 
 ## Elapsed time and playback time
 
-[`PlaybackClock.cs`](../src/GakumasDiscordPresence/PlaybackClock.cs) calculates elapsed time since game startup and playback time for videos and music.
+[`PlaybackClock.cs`](../src/GakumasDiscordPresence/PlaybackClock.cs) calculates the timestamps sent to Discord. For `Playing`, it uses the game's start time, so changing screens does not reset elapsed play time.
 
-For `Playing`, the start timestamp is the game's start time. For lives, Hatsuboshi Commu, and media videos shown as `Watching`, or the music player shown as `Listening`, start and end timestamps are calculated from playback position:
+For lives, Hatsuboshi Commu, and media videos shown as `Watching`, or music shown as `Listening`, start and end timestamps are calculated from playback position:
 
 ```text
 Start time = Current time − Playback position / Playback speed
 End time = Current time + (Duration − Playback position) / Playback speed
 ```
 
-This requires a playback target ID and valid numeric position, duration, and speed. Position must be at least zero and less than the duration; speed must be positive, and values such as infinity are rejected. Target-specific playback and stopped states are also checked. Playback timestamps are omitted if these conditions are not met.
+This requires a playback target ID and finite numeric position, duration, and speed. Position must be at least zero and less than the duration; speed must be positive. Playback and stopped states are also checked. Playback timestamps are omitted if these conditions are not met.
 
 If the same target's playback position remains unchanged for at least 2.5 seconds, playback timestamps are removed. If recalculated start and end timestamps each differ from their previous values by no more than 1.5 seconds, and speed and duration are unchanged, the previous timestamps are reused. This avoids repeated display updates caused by small differences in when information is read.
 
@@ -130,36 +124,33 @@ Each time [`PresenceSession.cs`](../src/GakumasDiscordPresence/PresenceSession.c
 1. Builds an `Activity`.
 2. In normal mode, asks `PresenceTransition` whether to defer the update.
 3. Uses `PlaybackClock` to create a `RichPresence` with timestamps and images.
-4. Compares text, type, timestamps, and character image key with the last sent values.
-5. Sends the activity if it changed.
+4. Compares text, type, timestamps, and character image key with the last sent values, and sends the activity if it changed.
 
-State rereads once per second as well as on file changes, so it may return the same result. `PresenceSession` compares against the last sent activity and skips unchanged results. If an existing activity changes to a `null` `RichPresence`, it clears Discord activity.
+State rereads on file changes and once per second, so it may return the same result. Unchanged activity is not sent. Discord activity is cleared when `RichPresence` becomes `null` or monitoring ends.
 
-Pausing from the tray clears Discord activity. Game-state monitoring continues while paused, but results are not displayed. On resume, recorded playback timestamps and transition information are reset, and the current game state is read again.
-
-Pausing or resuming can occur while a read result is pending. `PresenceSession` increments a generation number on each pause or resume and does not display results from an older generation. When monitoring ends, it also clears any remaining Discord activity.
+Pausing from the tray clears Discord activity while game-state monitoring continues. On resume, recorded playback timestamps and transition information are reset, and the current game state is read again. Each pause or resume increments a generation number so that pending results from before the change are not displayed later.
 
 ### Discord send queue
 
 RPC sends through the `DiscordRichPresence` library. After calling `SetPresence()`, [`DiscordPresenceSender.cs`](../src/GakumasDiscordPresence/DiscordPresenceSender.cs) signals the library's internal `queueUpdatedEvent` to wake the waiting sender.
 
-The current version is `DiscordRichPresence 1.6.1.70`. RPC uses reflection to access the private `connection` and `queueUpdatedEvent` fields. After updating the library, run [`ValidateDiscordSender.ps1`](../tools/ValidateDiscordSender.ps1) to confirm that these fields remain accessible and the sender can be woken. The distribution build script also runs this check.
+RPC uses reflection to access the private `connection` and `queueUpdatedEvent` fields in `DiscordRichPresence 1.6.1.70`. After updating the library, run [`ValidateDiscordSender.ps1`](../tools/ValidateDiscordSender.ps1) to check its behavior. Release builds also run this check.
 
-Calling the sender from `PresenceSession` places activity in the library's send queue. Use the `OnPresenceUpdate` log to confirm whether Discord actually received it.
+Use the `OnPresenceUpdate` log to confirm whether Discord received the activity.
 
 ## Language settings
 
 [`LocaleCatalog.cs`](../src/GakumasRpcLocalization/LocaleCatalog.cs) loads locale dictionaries embedded in the assembly from `locales/activity/` and `locales/app/`. `activity/` contains fixed Discord activity text, while `app/` contains tray and setup text. If a directory lacks the selected language, that directory's English dictionary is used.
 
-On first launch, RPC checks the OS UI culture, then its parent cultures, for a supported dictionary. Simplified Chinese `zh-Hans` uses the `zh-CN` dictionary. If no supported dictionary is found, it uses English. The selected language is saved in `%LOCALAPPDATA%\Gakumas RPC DMM\settings.json`.
+On first launch, RPC selects a dictionary based on the Windows display language and uses English if it is unsupported. Simplified Chinese `zh-Hans` uses the `zh-CN` dictionary. The selected language is saved in `%LOCALAPPDATA%\Gakumas RPC DMM\settings.json`.
 
 [`Locale.cs`](../src/GakumasRpcLocalization/Locale.cs) uses SmartFormat for placeholders such as `{name}` and plural forms. Formatting follows the culture of the dictionary being used. Names, headings, and credits read from the game are displayed without translation through the dictionaries.
 
-Changing language from the tray rebuilds the text from the read result used for the current activity, then sends it with the same images and timestamps. If paused or no activity is displayed, the selected language is used on the next activity update.
+Changing language from the tray rebuilds the text from the data used for the current activity, keeping the same images and timestamps. If paused or no activity is displayed, the selected language is used on the next activity update. See the [translation guide](../locales/README.md) for editing translations.
 
 ## Investigating and fixing issues
 
-The main application can output read results or activity without connecting to Discord. Run these commands from the directory containing `GakumasDiscordPresence.exe`:
+Run these commands from the directory containing `GakumasDiscordPresence.exe`:
 
 ```powershell
 .\GakumasDiscordPresence.exe '<game-install-directory>' --state
@@ -167,7 +158,13 @@ The main application can output read results or activity without connecting to D
 .\GakumasDiscordPresence.exe '<game-install-directory>' --screen-title
 ```
 
-`--state` outputs State's read result. With only the game directory argument, the application outputs normal activity. With `--screen-title`, it outputs the foreground screen heading. Each mode reads once; it does not apply the update holds used during continuous monitoring or send to Discord.
+| Argument | Output |
+| --- | --- |
+| `--state` | State's read result |
+| Game directory only | Normal activity |
+| `--screen-title` | Foreground screen heading, `ForegroundTitle` |
+
+Each mode reads once without sending to Discord or applying the update holds used during continuous monitoring. `--screen-title` uses the acquired heading directly instead of building normal activity.
 
 To investigate why activity was updated or held during produce, add `--trace-produce` when connecting to Discord:
 
@@ -175,7 +172,7 @@ To investigate why activity was updated or held during produce, add `--trace-pro
 .\GakumasDiscordPresence.exe '<game-install-directory>' --discord '<Application ID>' --trace-produce
 ```
 
-[`ProduceTransitionTrace.cs`](../src/GakumasDiscordPresence/ProduceTransitionTrace.cs) records produce progress, generated activity, the reason for any hold, and the outcome as JSON. Outcomes are `Held`, `Unchanged`, or `Queued`. It records only during produce and when leaving produce, and skips content identical to the previous entry.
+[`ProduceTransitionTrace.cs`](../src/GakumasDiscordPresence/ProduceTransitionTrace.cs) records produce progress, activity, and hold reasons as JSON. Outcomes are `Held` (deferred), `Unchanged`, or `Queued` (added to the send queue). It records only during produce and when leaving produce, and skips content identical to the previous entry.
 
 | Issue | Where to look and how to verify |
 | --- | --- |
@@ -186,5 +183,3 @@ To investigate why activity was updated or held during produce, add `--trace-pro
 | Unnatural fixed text in English or another language | Edit `locales/activity/` and validate dictionaries with the command in the [translation guide](../locales/README.md); switch languages from the tray and check the display |
 | Delay between sending and the display changing | Check the trace's send records, `DiscordPresenceSender`, and Discord's receipt logs in order |
 | Startup or launch after an update fails | Inspect `GakumasRpcStartup` and `StartupRegistration`; verify launch from the Start menu after updating, and automatic launch at the next Windows sign-in |
-
-Changes affecting the Probe or reader-data compatibility must be handled in both State and RPC, building both from the same State commit. See [Building and releasing](maintenance.md) for distribution steps and image registration.
