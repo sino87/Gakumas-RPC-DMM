@@ -7,7 +7,7 @@
 
 **DMM版学マス** のプレイ状況をリアルタイムでDiscordのアクティビティに表示します。
 
-![プロデュース・ライブ撮影・初星コミュのDiscord表示例](assets/preview.png)
+<img width="1920" height="1080" alt="1" src="https://github.com/user-attachments/assets/a4f53671-8f45-483d-ae4a-82011de1de5d" />
 
 ## 要件
 
