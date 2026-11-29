@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="SmartFormat" Version="3.6.2" />
+    <EmbeddedResource Include="..\..\locales\activity\*.json" LogicalName="locales.activity.%(Filename).json" />
+    <EmbeddedResource Include="..\..\locales\app\*.json" LogicalName="locales.app.%(Filename).json" />
+  </ItemGroup>
+</Project>

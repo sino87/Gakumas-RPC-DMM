@@ -1,0 +1,56 @@
+[
+  {
+    "id": "SmartFormat",
+    "version": "3.6.2",
+    "license": "MIT",
+    "source": "https://github.com/axuno/SmartFormat/tree/d8d49b454b63a8d621c258f1b2f583824688d049",
+    "files": [
+      "SmartFormat.txt",
+      "ZString.txt",
+      "dotnet.txt"
+    ],
+    "hashes": {
+      "SmartFormat.txt": "622A38D0B848ADCB73E29E6D0466D840D63E2CC126616FF5C22942797640149D",
+      "ZString.txt": "F3E6CFFB78D6D94FA37FD26ADA7294C3284B6B89940B5645F93ED24CDD5B36B0",
+      "dotnet.txt": "CFC21F5E8BD655AE997EEC916138B707B1D290B83272C02A95C9F821B8C87310"
+    }
+  },
+  {
+    "id": "ZString",
+    "version": "2.6.0",
+    "license": "MIT",
+    "source": "https://github.com/Cysharp/ZString/tree/3156134075b89a162fe95350a2e92a4c85ccca59",
+    "files": [
+      "ZString.txt",
+      "dotnet.txt"
+    ],
+    "hashes": {
+      "ZString.txt": "F3E6CFFB78D6D94FA37FD26ADA7294C3284B6B89940B5645F93ED24CDD5B36B0",
+      "dotnet.txt": "CFC21F5E8BD655AE997EEC916138B707B1D290B83272C02A95C9F821B8C87310"
+    }
+  },
+  {
+    "id": "DiscordRichPresence",
+    "version": "1.6.1.70",
+    "license": "MIT",
+    "source": "https://github.com/Lachee/discord-rpc-csharp/tree/v1.6.1",
+    "files": [
+      "DiscordRichPresence.txt"
+    ],
+    "hashes": {
+      "DiscordRichPresence.txt": "0D366326B9A0B2A5AF77FD49212F27FED2110B1A69A112BE30523633426B8119"
+    }
+  },
+  {
+    "id": "Newtonsoft.Json",
+    "version": "13.0.1",
+    "license": "MIT",
+    "source": "https://github.com/JamesNK/Newtonsoft.Json/tree/13.0.1",
+    "files": [
+      "Newtonsoft.Json.txt"
+    ],
+    "hashes": {
+      "Newtonsoft.Json.txt": "D7F83BBEA3264A8E23D7739E44D9DB1A4994B357274DF6F00876EB2E623827AD"
+    }
+  }
+]

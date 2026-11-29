@@ -1,0 +1,11 @@
+<Project>
+  <Target Name="RecordPublishedPackages" AfterTargets="ComputeFilesToPublish" BeforeTargets="GenerateSingleFileBundle">
+    <ItemGroup>
+      <DistributedPackage Include="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.ReferenceSourceTarget)' != 'ProjectReference' and '%(ReferenceCopyLocalPaths.NuGetPackageId)' != ''" />
+    </ItemGroup>
+    <MakeDir Directories="$(PublishDir)" />
+    <WriteLinesToFile File="$(PublishDir)$(AssemblyName).packages.txt"
+                      Lines="@(DistributedPackage->'%(NuGetPackageId)/%(NuGetPackageVersion)')"
+                      Overwrite="true" Encoding="UTF-8" />
+  </Target>
+</Project>

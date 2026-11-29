@@ -1,0 +1,118 @@
+name: Build release draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "リリース版番号（例 v0.1.0）"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-draft-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-2025
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.package.outputs.tag }}
+      filename: ${{ steps.package.outputs.filename }}
+    steps:
+      - name: Check release input
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          STATE_REPOSITORY: ${{ vars.GAKUMAS_STATE_REPOSITORY }}
+          STATE_COMMIT: ${{ vars.GAKUMAS_STATE_COMMIT }}
+        run: |
+          if ($env:RELEASE_VERSION -cnotmatch '\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z') {
+            throw '版番号は v0.1.0 の形式で入力してください。'
+          }
+          if ($env:STATE_REPOSITORY -cnotmatch '\A[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\z' -or
+              $env:STATE_COMMIT -cnotmatch '\A[0-9a-f]{40}\z') {
+            throw 'リポジトリ変数 GAKUMAS_STATE_REPOSITORY と GAKUMAS_STATE_COMMIT を設定してください。'
+          }
+      - uses: actions/checkout@v7
+        with:
+          path: Gakumas-RPC-DMM
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.GAKUMAS_STATE_REPOSITORY }}
+          ref: ${{ vars.GAKUMAS_STATE_COMMIT }}
+          path: Gakumas-State
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: Gakumas-RPC-DMM/global.json
+      - name: Validate translations
+        working-directory: Gakumas-RPC-DMM
+        run: dotnet run --project tools/ValidateLocales -- locales
+      - name: Build and verify Windows ZIP
+        id: package
+        shell: pwsh
+        working-directory: Gakumas-RPC-DMM
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          STATE_COMMIT: ${{ vars.GAKUMAS_STATE_COMMIT }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $state = Join-Path $env:GITHUB_WORKSPACE 'Gakumas-State'
+          $ref = git -C $state rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $ref -cne $env:STATE_COMMIT) { throw 'Gakumas Stateのコミットが一致しません。' }
+          $package = & ./scripts/Build-GakumasPresence.ps1 -StateRoot $state `
+            -StateCommit $ref -Version $env:RELEASE_VERSION -OutputDirectory (Join-Path $env:GITHUB_WORKSPACE 'dist')
+          $unpacked = Join-Path $env:RUNNER_TEMP 'gakumas-package-check'
+          [IO.Compression.ZipFile]::ExtractToDirectory($package.FullName, $unpacked)
+          $items = @(Get-ChildItem -LiteralPath $unpacked -Force)
+          if ($items.Count -ne 1 -or !$items[0].PSIsContainer -or $items[0].Name -cne $package.BaseName) {
+            throw 'ZIPのルートに配布フォルダーが1つだけ必要です。'
+          }
+          & (Join-Path $items[0].FullName 'GakumasRpcSetup.exe') --verify-package
+          if ($LASTEXITCODE -ne 0) { throw 'ZIPの展開後にパッケージを検証できませんでした。' }
+          "tag=$env:RELEASE_VERSION" >> $env:GITHUB_OUTPUT
+          "filename=$($package.Name)" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64
+          path: dist/${{ steps.package.outputs.filename }}
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-x64
+          path: dist
+      - name: Create GitHub release draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          ZIP_NAME: ${{ needs.build.outputs.filename }}
+        run: |
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            | jq -rs --arg tag "$RELEASE_TAG" '.[][] | select(.tag_name == $tag) | .html_url')
+          if [[ -n "$existing" ]]; then
+            echo "同じ版のリリースがすでにあります。 $existing"
+            exit 1
+          fi
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$RELEASE_TAG" \
+            | jq -r --arg ref "refs/tags/$RELEASE_TAG" '.[] | select(.ref == $ref) | .ref')
+          if [[ -n "$tags" ]]; then
+            echo "タグ $RELEASE_TAG はすでに存在します。"
+            exit 1
+          fi
+          url=$(gh release create "$RELEASE_TAG" "dist/$ZIP_NAME" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --draft --title "$RELEASE_TAG" --generate-notes)
+          printf '[リリースドラフトを開く](%s)\n' "$url" >> "$GITHUB_STEP_SUMMARY"

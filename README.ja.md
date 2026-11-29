@@ -1,0 +1,31 @@
+<h1 align="center">
+  <img src="assets/logo.png" alt="" width="96" align="absmiddle">
+  Gakumas RPC DMM
+</h1>
+
+[English](README.md) | 日本語
+
+**DMM版学マス** のゲームステータスを、リアルタイムでDiscordアクティビティに表示します。
+
+## 要件
+
+- Windows (x64)
+- DMM版 学園アイドルマスター
+- Discordデスクトップ版
+- [.NET 10 デスクトップ ランタイム (Windows x64)](https://dotnet.microsoft.com/ja-jp/download/dotnet/10.0)
+
+## インストール
+
+1. ゲームを終了する。
+2. ReleasesのZIPを展開する。
+3. `GakumasRpcSetup.exe` を実行してインストールする。
+
+内部の仕組みは [技術解説](docs/architecture.ja.md)、ビルド手順は [ビルドとリリース](docs/maintenance.ja.md) を参照してください。
+
+## ライセンス
+
+[MIT](LICENSE)
+
+本プロジェクトは非公式で、バンダイナムコエンターテインメントおよび QualiArts とは関係ありません。ゲームデータやゲーム内素材の著作権は、それぞれの権利者に帰属します。
+
+本ソフトウェアおよびソースコードの使用により生じたいかなる損害についても、管理者およびコントリビューターは一切の責任を負いません。
