@@ -7,6 +7,8 @@
 
 **DMM版学マス** のプレイ状況をリアルタイムでDiscordのアクティビティに表示します。
 
+![プロデュース・ライブ撮影・初星コミュのDiscord表示例](assets/preview.png)
+
 ## 要件
 
 - Windows (x64)
@@ -19,6 +21,10 @@
 1. ゲームを終了する。
 2. [Releases](https://github.com/sino87/Gakumas-RPC-DMM/releases)からZIPをダウンロードして展開する。
 3. `GakumasRpcSetup.exe` を実行してインストールする。
+
+起動後はタスクトレイに常駐します。アイコンを右クリックすると、Discord表示の停止・再開やアプリの終了ができます。
+
+![タスクトレイのGakumas RPC DMMアイコン](assets/tray.png)
 
 内部の仕組みは [技術解説](docs/architecture.ja.md)、ビルド手順は [ビルドとリリース](docs/maintenance.ja.md) を参照してください。
 

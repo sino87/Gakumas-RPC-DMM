@@ -7,6 +7,8 @@ English | [日本語](README.ja.md)
 
 Displays your **Gakumas DMM** game status as Discord activity in real time.
 
+![Discord activity examples for produce, live filming, and Hatsuboshi Commu](assets/preview.png)
+
 ## Requirements
 
 - Windows (x64)
@@ -19,6 +21,10 @@ Displays your **Gakumas DMM** game status as Discord activity in real time.
 1. Close the game.
 2. Download the ZIP from [Releases](https://github.com/sino87/Gakumas-RPC-DMM/releases) and extract it.
 3. Run `GakumasRpcSetup.exe` to install.
+
+The app runs in the system tray. Right-click its icon to pause or resume Discord activity, or exit the app.
+
+![Gakumas RPC DMM icon in the system tray](assets/tray.png)
 
 See [Architecture](docs/architecture.md) for how it works and [Building and releasing](docs/maintenance.md) for build instructions.
 
