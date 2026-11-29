@@ -6,12 +6,11 @@
     <Nullable>enable</Nullable>
     <Product>Gakumas RPC DMM</Product>
     <ApplicationIcon>..\GakumasDiscordPresence\Assets\logo-1.ico</ApplicationIcon>
-    <GakumasStateRoot Condition="'$(GakumasStateRoot)' == ''">$(MSBuildProjectDirectory)\..\..\..\Gakumas-State</GakumasStateRoot>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\GakumasRpcLocalization\GakumasRpcLocalization.csproj" />
     <Compile Include="..\Shared\StartupRegistration.cs" Link="StartupRegistration.cs" />
-    <ProjectReference Include="$(GakumasStateRoot)\src\GakumasInstallation\GakumasInstallation.csproj" />
+    <ProjectReference Include="..\..\Gakumas-State\src\GakumasInstallation\GakumasInstallation.csproj" />
     <Compile Include="..\GakumasRpcStartup\RpcProcess.cs" Link="RpcProcess.cs" />
   </ItemGroup>
 </Project>

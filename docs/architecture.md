@@ -23,9 +23,9 @@ flowchart LR
 
 State reads in-game objects and writes their data to JSON. It also provides a library for external applications to read that JSON as C# data. RPC uses the library to decide what Discord should display and when to update it.
 
-[`GakumasDiscordPresence.csproj`](../src/GakumasDiscordPresence/GakumasDiscordPresence.csproj) references State's `GakumasGameState` through a `ProjectReference`. The default path assumes both repositories share a parent directory. Set `GakumasStateRoot` if State is elsewhere. The distribution build script exposes this path as `-StateRoot`.
+State is included as the `Gakumas-State/` submodule. RPC records the State repository URL in [`.gitmodules`](../.gitmodules) and the selected commit in its Git index and commits. [`GakumasDiscordPresence.csproj`](../src/GakumasDiscordPresence/GakumasDiscordPresence.csproj) references the submodule's `GakumasGameState` through a `ProjectReference`. The build script also uses this submodule for the Probe and shared installation code, and records its commit in the package manifest.
 
-RPC bundles the Probe, the reader DLL that runs inside the game, and Unity Doorstop, which loads it. The State CLI or TUI does not need to run for RPC to work. If both products are installed for the same game, they share the Probe. State's `docs/architecture.md` explains game-state acquisition and shared-file management.
+RPC bundles the Probe, the reader DLL that runs inside the game, and Unity Doorstop, which loads it. The State CLI or TUI does not need to run for RPC to work. If both products are installed for the same game, they share the Probe. [State's architecture](https://github.com/sino87/Gakumas-State/blob/main/docs/architecture.md) explains game-state acquisition and shared-file management.
 
 ## Projects and startup
 

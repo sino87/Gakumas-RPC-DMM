@@ -3,8 +3,6 @@
 param(
     [string]$DependencyDirectory,
     [Parameter(Mandatory)][string]$Version,
-    [string]$StateRoot = (Join-Path $PSScriptRoot '..\..\Gakumas-State'),
-    [ValidatePattern('^[0-9a-f]{40}$')][string]$StateCommit,
     [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\dist'),
     [string]$OfflinePackages,
     [switch]$IncludeTransitionDiagnostics
@@ -14,11 +12,19 @@ $ErrorActionPreference = 'Stop'
 $Version = $Version -creplace '^v', ''
 if ($Version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' -or
     ![version]::TryParse($Version, [ref]$null)) {
-    throw 'バージョン番号は v0.1.0 の形式で指定してください。'
+    throw 'Specify a version such as v0.1.0.'
 }
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $packageName = "Gakumas-RPC-DMM-v$Version"
-$stateRootPath = (Resolve-Path -LiteralPath $StateRoot).Path
+$stateRootPath = Join-Path $projectRoot 'Gakumas-State'
+if (!(Test-Path -LiteralPath (Join-Path $stateRootPath '.git')) -or
+    !(Test-Path -LiteralPath (Join-Path $stateRootPath 'scripts\ReleaseTools.ps1'))) {
+    throw 'Initialize Gakumas-State with: git submodule update --init --recursive'
+}
+$stateCommit = & git -C $stateRootPath rev-parse --verify HEAD
+if ($LASTEXITCODE -ne 0 -or $stateCommit -cnotmatch '^[0-9a-f]{40}$') {
+    throw 'Could not read the Gakumas-State submodule commit.'
+}
 . (Join-Path $stateRootPath 'scripts\ReleaseTools.ps1')
 
 $tempRoot = (Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).Path
@@ -32,7 +38,6 @@ try {
     $bridgeProject = Join-Path $projectRoot 'src\GakumasDiscordPresence\GakumasDiscordPresence.csproj'
     $launcherProject = Join-Path $projectRoot 'src\GakumasRpcStartup\GakumasRpcStartup.csproj'
     $setupProject = Join-Path $projectRoot 'src\GakumasRpcSetup\GakumasRpcSetup.csproj'
-    $stateRootProperty = "-p:GakumasStateRoot=$stateRootPath"
     $versionProperties = @("-p:Version=$Version", '-p:IncludeSourceRevisionInInformationalVersion=false', '-p:DebugType=None')
     $probeOutput = Join-Path $stage 'probe-build'
     $restoreOptions = @()
@@ -44,28 +49,28 @@ try {
     }
 
     Invoke-Dotnet (@('restore', $probeProject, '--artifacts-path', $artifacts) + $restoreOptions)
-    Invoke-Dotnet (@('restore', $bridgeProject, '--artifacts-path', $artifacts, $stateRootProperty) + $restoreOptions)
-    Invoke-Dotnet (@('restore', $launcherProject, '--artifacts-path', $artifacts, $stateRootProperty) + $restoreOptions)
-    Invoke-Dotnet (@('restore', $setupProject, '--artifacts-path', $artifacts, $stateRootProperty) + $restoreOptions)
+    Invoke-Dotnet (@('restore', $bridgeProject, '--artifacts-path', $artifacts) + $restoreOptions)
+    Invoke-Dotnet (@('restore', $launcherProject, '--artifacts-path', $artifacts) + $restoreOptions)
+    Invoke-Dotnet (@('restore', $setupProject, '--artifacts-path', $artifacts) + $restoreOptions)
     Invoke-Dotnet @('build', $probeProject, '-c', 'Release', '--no-restore', '--artifacts-path', $artifacts, '-p:DebugType=None', '-o', $probeOutput)
     Invoke-Dotnet (@('publish', $bridgeProject, '-c', 'Release', '--no-restore', '--artifacts-path', $artifacts,
-        $stateRootProperty, '-o', (Join-Path $payload 'bridge')) + $versionProperties)
+        '-o', (Join-Path $payload 'bridge')) + $versionProperties)
     $iconValidatorProject = Join-Path $projectRoot 'tools\ValidateTrayIcon\ValidateTrayIcon.csproj'
     Invoke-Dotnet (@('restore', $iconValidatorProject, '--artifacts-path', $artifacts) + $restoreOptions)
     Invoke-Dotnet @('run', '--project', $iconValidatorProject, '--no-restore', '--artifacts-path', $artifacts,
         '--', (Join-Path $payload 'bridge'))
     & (Join-Path $PSHOME 'pwsh.exe') -NoProfile -File (Join-Path $projectRoot 'tools\ValidateDiscordSender.ps1') `
         -BridgeDirectory (Join-Path $payload 'bridge') | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw 'Discordへの即時送信の検証に失敗しました。' }
+    if ($LASTEXITCODE -ne 0) { throw 'Discord sender verification failed.' }
     $launcherOutput = Join-Path $stage 'launcher-build'
     Invoke-Dotnet (@('publish', $launcherProject, '-c', 'Release', '--no-restore', '--artifacts-path', $artifacts,
-        $stateRootProperty, '-o', $launcherOutput) + $versionProperties)
+        '-o', $launcherOutput) + $versionProperties)
     foreach ($file in Get-ChildItem -LiteralPath $launcherOutput -File) {
         Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $payload 'bridge')
     }
     $setupOutput = Join-Path $stage 'setup-build'
     Invoke-Dotnet (@('publish', $setupProject, '-c', 'Release', '--no-restore', '--artifacts-path', $artifacts,
-        $stateRootProperty, '-o', $setupOutput) + $versionProperties)
+        '-o', $setupOutput) + $versionProperties)
 
     [void][IO.Directory]::CreateDirectory((Join-Path $payload 'probe'))
     Copy-Item -LiteralPath (Join-Path $probeOutput 'GakumasIl2CppProbe.dll') -Destination (Join-Path $payload 'probe')
@@ -82,10 +87,10 @@ try {
     Copy-ReaderRuntime $payload $stage $DependencyDirectory ([bool]$IncludeTransitionDiagnostics)
     & (Join-Path $stateRootPath 'scripts\Test-CoreClr.ps1') -RuntimeDirectory (Join-Path $payload 'loader\dotnet') | Out-Host
     Add-PackageLicenses $package $projectRoot 'rpc'
-    Write-ReleaseManifest $package 'rpc' $Version $StateCommit
+    Write-ReleaseManifest $package 'rpc' $Version $stateCommit
     Test-PackageLicenses $package
     & $setup --verify-package
-    if ($LASTEXITCODE -ne 0) { throw '配布ファイルの検証に失敗しました。' }
+    if ($LASTEXITCODE -ne 0) { throw 'Package verification failed.' }
 
     $output = [IO.Directory]::CreateDirectory([IO.Path]::GetFullPath($OutputDirectory)).FullName
     $zipPath = Join-Path $output "$packageName.zip"

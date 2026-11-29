@@ -7,9 +7,8 @@
     <Product>Gakumas RPC DMM</Product>
     <AssemblyTitle>Gakumas RPC DMM</AssemblyTitle>
     <ApplicationIcon>..\GakumasDiscordPresence\Assets\logo-1.ico</ApplicationIcon>
-    <GakumasStateRoot Condition="'$(GakumasStateRoot)' == ''">$(MSBuildProjectDirectory)\..\..\..\Gakumas-State</GakumasStateRoot>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="$(GakumasStateRoot)\src\GakumasInstallation\GakumasInstallation.csproj" />
+    <ProjectReference Include="..\..\Gakumas-State\src\GakumasInstallation\GakumasInstallation.csproj" />
   </ItemGroup>
 </Project>

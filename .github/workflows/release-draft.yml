@@ -27,46 +27,27 @@ jobs:
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ inputs.version }}
-          STATE_REPOSITORY: ${{ vars.GAKUMAS_STATE_REPOSITORY }}
-          STATE_COMMIT: ${{ vars.GAKUMAS_STATE_COMMIT }}
         run: |
           if ($env:RELEASE_VERSION -cnotmatch '\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z') {
             throw 'Specify a version such as v0.1.0.'
           }
-          if ($env:STATE_REPOSITORY -cnotmatch '\A[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\z' -or
-              $env:STATE_COMMIT -cnotmatch '\A[0-9a-f]{40}\z') {
-            throw 'Set the GAKUMAS_STATE_REPOSITORY and GAKUMAS_STATE_COMMIT repository variables.'
-          }
       - uses: actions/checkout@v7
         with:
-          path: Gakumas-RPC-DMM
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: ${{ vars.GAKUMAS_STATE_REPOSITORY }}
-          ref: ${{ vars.GAKUMAS_STATE_COMMIT }}
-          path: Gakumas-State
+          submodules: recursive
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
-          global-json-file: Gakumas-RPC-DMM/global.json
+          global-json-file: global.json
       - name: Validate translations
-        working-directory: Gakumas-RPC-DMM
         run: dotnet run --project tools/ValidateLocales -- locales
       - name: Build and verify Windows ZIP
         id: package
         shell: pwsh
-        working-directory: Gakumas-RPC-DMM
         env:
           RELEASE_VERSION: ${{ inputs.version }}
-          STATE_COMMIT: ${{ vars.GAKUMAS_STATE_COMMIT }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $state = Join-Path $env:GITHUB_WORKSPACE 'Gakumas-State'
-          $ref = git -C $state rev-parse HEAD
-          if ($LASTEXITCODE -ne 0 -or $ref -cne $env:STATE_COMMIT) { throw 'The Gakumas State commit does not match.' }
-          $package = & ./scripts/Build-GakumasPresence.ps1 -StateRoot $state `
-            -StateCommit $ref -Version $env:RELEASE_VERSION -OutputDirectory (Join-Path $env:GITHUB_WORKSPACE 'dist')
+          $package = & ./scripts/Build-GakumasPresence.ps1 -Version $env:RELEASE_VERSION
           $unpacked = Join-Path $env:RUNNER_TEMP 'gakumas-package-check'
           [IO.Compression.ZipFile]::ExtractToDirectory($package.FullName, $unpacked)
           $items = @(Get-ChildItem -LiteralPath $unpacked -Force)

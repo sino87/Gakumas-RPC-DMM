@@ -23,9 +23,9 @@ flowchart LR
 
 Stateはゲーム内のオブジェクトから情報を読み取り、JSONファイルへ書き出す。さらに、外部アプリがJSONを読み込んでC#のデータとして使うためのライブラリも提供する。RPCはそのライブラリを使い、Discordに表示する内容と、更新するタイミングを決める。
 
-[`GakumasDiscordPresence.csproj`](../src/GakumasDiscordPresence/GakumasDiscordPresence.csproj) では、Stateの `GakumasGameState` を `ProjectReference` で参照している。既定の参照パスは、両リポジトリが同じ親フォルダにあることを前提とする。Stateを別の場所に置く場合は `GakumasStateRoot` を指定する。配布用のビルドスクリプトでは、`-StateRoot` でこのパスを指定できる。
+Stateは `Gakumas-State/` サブモジュールとして組み込んでいる。取得先のURLは [`.gitmodules`](../.gitmodules)、使用するコミットはRPCのGitインデックスとコミットに記録する。[`GakumasDiscordPresence.csproj`](../src/GakumasDiscordPresence/GakumasDiscordPresence.csproj) は、サブモジュール内の `GakumasGameState` を `ProjectReference` で参照する。ビルドスクリプトも同じサブモジュールのProbeと共通インストール処理を使い、そのコミットをパッケージのマニフェストに記録する。
 
-RPCの配布物には、ゲーム内で動く読み取りDLLであるProbeと、そのDLLを読み込むUnity Doorstopを同梱する。RPCを使うために、StateのCLI・TUIを起動する必要はない。両製品を同じゲームにインストールした場合は、Probeを共用する。ゲームから情報を取得する方法と、共有ファイルの管理方法は、Stateの `docs/architecture.ja.md` で説明している。
+RPCの配布物には、ゲーム内で動く読み取りDLLであるProbeと、そのDLLを読み込むUnity Doorstopを同梱する。RPCを使うために、StateのCLI・TUIを起動する必要はない。両製品を同じゲームにインストールした場合は、Probeを共用する。ゲームから情報を取得する方法と、共有ファイルの管理方法は、[Stateの技術解説](https://github.com/sino87/Gakumas-State/blob/main/docs/architecture.ja.md) で説明している。
 
 ## プロジェクトと起動の流れ
 
