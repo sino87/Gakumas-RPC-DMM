@@ -2,182 +2,110 @@
 
 [English](architecture.md) | 日本語
 
-Gakumas RPC DMMは、Gakumas Stateが読み取ったゲームの状態から表示文・画像・再生時間を決め、DiscordのRich Presenceへ送信する。
+Gakumas RPC DMMは、Gakumas Stateの取得結果からDiscordの表示内容を作るアプリです。ゲーム内の情報取得はState、表示文・画像・時刻の決定と送信はRPCが担当します。
 
-ビルドと配布については [ビルドとリリース](maintenance.ja.md) を参照。
+導入方法は [README](../README.ja.md)、ビルドや調査の手順は [開発・保守ガイド](maintenance.ja.md) を参照してください。
 
-## Stateとの分担
+## データの流れ
 
 ```mermaid
-flowchart LR
-    Source["ゲーム内のProbe<br/>probe-result.jsonを出力"]
-    subgraph RPC[RPCプロセス]
-        direction TB
-        Reader["ゲームの状態を読む<br/>GameStateReader"]
-        Display["表示内容を決める<br/>画面遷移を確認"]
-        Send["時刻と画像を付ける<br/>変更があれば送信"]
-        Reader --> Display --> Send
-    end
-    Source --> RPC --> Discord[Discordデスクトップ版]
+flowchart TB
+    State["Stateの読み取りDLL<br/>ゲーム内でJSONを保存"] --> Reader["GameStateReader<br/>最新の状態を読む"]
+    Reader --> Activity["Activity<br/>表示内容を決める"]
+    Activity --> Transition["PresenceTransition<br/>遷移中の更新を判断する"]
+    Transition --> Clock["PlaybackClock<br/>画像と時刻を付ける"]
+    Clock --> Sender["変更があればDiscordへ送信"]
 ```
 
-StateのProbeはゲーム内で動く読み取りDLLである。取得した状態を `probe-result.json` に書き出し、RPCがStateの `GameStateReader` で読み込む。ゲームからの取得方法は [Stateの技術解説](https://github.com/sino87/Gakumas-State/blob/main/docs/architecture.ja.md) にまとめている。
+[PresenceSession.cs](../src/GakumasDiscordPresence/PresenceSession.cs) がこの流れを管理します。Stateから同じ結果を受け取っても、表示文・種類・時刻・アイドル画像が変わらなければ送信しません。
 
-Stateのソースは `Gakumas-State/` サブモジュールに置いている。RPCはこの中のライブラリを参照し、配布物にもProbeとUnity Doorstopを同梱する。StateとRPCを同じゲームにインストールした場合は、Probeを共用する。
+Stateは `Gakumas-State/` サブモジュールとして参照し、動作に必要な読み取りDLLとローダーをRPCに同梱します。Stateを別途インストールした場合も、ゲーム内の読み取り機能は共用します。取得方法は [Stateの技術解説](https://github.com/sino87/Gakumas-State/blob/main/docs/architecture.ja.md) を参照してください。
 
-## プロジェクトと起動の流れ
+## 表示内容を決める
 
-| プロジェクト | 役割 |
+[Activity.cs](../src/GakumasDiscordPresence/Activity.cs) が、現在の画面・開き元・再生状況から表示を作ります。
+
+| 項目 | Discordでの表示 |
 | --- | --- |
-| [`GakumasDiscordPresence`](../src/GakumasDiscordPresence/) | ゲームの状態を監視してDiscordへ送信する本体。トレイUIも含む |
-| [`GakumasRpcStartup`](../src/GakumasRpcStartup/) | インストール先の本体をバックグラウンドで起動するランチャー |
-| [`GakumasRpcSetup`](../src/GakumasRpcSetup/) | Stateと共通の処理でインストールし、ショートカットとスタートアップ起動を登録する |
-| [`GakumasRpcLocalization`](../src/GakumasRpcLocalization/) | 表示文の翻訳と言語設定を扱う |
+| `Details` | 1行目。機能名、シナリオ名、曲名など |
+| `State` | 2行目。アイドル名、話数、進行状況など。不要な画面では送らない |
+| `Type` | ゲームは `Playing`、動画は `Watching`、音楽は `Listening` |
+| `SmallImageKey` | メイン画像の右下に表示するアイドル画像 |
 
-### セットアップとランチャー
+モーダルや同じ機能の子画面では、親の表示ルールを引き継ぎます。別機能への移動や、コミュ・音楽・ライブの再生では、移動先のルールへ切り替えます。
 
-セットアップはStateの `Installation` で本体・Probe・ローダーを配置し、[`SetupInstallation.cs`](../src/GakumasRpcSetup/SetupInstallation.cs) でスタートメニューのショートカットを更新する。初回はスタートアップ起動を有効にし、インストール完了後に本体を起動する。
+たとえば、ランキングから開いたリプレイではランキングの表示を使います。一方、プロデュース後のライブではシナリオ名と難易度を維持します。同じ再生画面でも開き元によって表示が異なるため、画面の種類だけでは決められません。
 
-スタートアップ起動の登録先は現在のユーザーの `Software\Microsoft\Windows\CurrentVersion\Run` である。[`StartupRegistration.cs`](../src/Shared/StartupRegistration.cs) は、自分のランチャーを指す登録だけを更新・削除する。ユーザーが無効にした設定はアップデート後も維持する。
+### 取得できない情報がある場合
 
-[`GakumasRpcStartup/Program.cs`](../src/GakumasRpcStartup/Program.cs) は、自分の配置場所からゲームフォルダーを特定する。インストール処理と共通のロックを取得し、[`RpcProcess.cs`](../src/GakumasRpcStartup/RpcProcess.cs) で本体を起動する。引数にはゲームのパス、DiscordのApplication ID、`--tray` を渡す。
+詳しい状況が不明な場合は「プレイ中」を表示します。ゲームの起動時刻も確認できない場合や、ゲームが終了した場合は表示を解除します。
 
-### 本体
-
-[`GakumasDiscordPresence/Program.cs`](../src/GakumasDiscordPresence/Program.cs) は、言語設定と引数を読み、指定先に `gakumas.exe` があることを確認する。Discordへ接続する場合は、名前付きMutexで同じApplication IDの二重起動を防ぐ。
-
-`PresenceSession` がゲームの状態を監視し、別のWindows FormsのSTAスレッドでトレイUIを動かす。どちらかが終了すると、もう一方もキャンセルして終了を待つ。
-
-## 読み取り結果から表示内容を決める
-
-[`Activity.cs`](../src/GakumasDiscordPresence/Activity.cs) が、Stateの読み取り結果 `GameStateReadResult` から表示用の `Activity` を作る。
-
-| 項目 | 内容 |
+| Stateの読み取り状態 | RPCの扱い |
 | --- | --- |
-| `Details` | 機能名、シナリオ名、曲名などの主な表示文 |
-| `State` | キャラクター名、話数、試験名などの補足 |
-| `Type` | プレイは `Playing`、視聴は `Watching`、音楽は `Listening` |
-| `SmallImageKey` | キャラクター画像のキー |
-| `Playback` | 再生対象のID、位置、長さ、速度 |
-| `ProduceAuditionStage` / `ProduceCountdownStage` | 試験の段階。画面遷移中に表示を更新してよいかの判断に使う |
-
-表示は現在の画面だけでなく、リプレイかどうかや、どこから開いたかも見て決める。同じ試験画面でも、ランキングのリプレイならランキングの表示を優先する。プロデュース後のライブではシナリオ名を維持する。
-
-プロデュース中は `Details` にシナリオ名と難易度、`State` にキャラクター名と進行状況を入れる。進行に合わせて、試験までの残り期間、試験名、クリア、インターバル、H.I.F.の試験結果、プロデュース評価を表示する。準備画面ではその画面から取得したシナリオ情報を使う。
-
-### 情報を取得できないときの表示
-
-| 読み取り結果 | Discordの表示 |
-| --- | --- |
-| `Ready` | 取得した情報を表示する。詳しい状況が不明なら「プレイ中」 |
+| `Ready` | 取得できた情報で表示を作る |
 | `SceneUnavailable` | 「プレイ中」 |
-| `Starting` / `ProbeUnavailable` / `Stale` / `ReadFailed` | ゲームの起動時刻が分かれば「プレイ中」 |
-| `NotRunning` / `ProcessUnavailable` | `null` を返して表示を消す |
-
-ただし、画面遷移中は前の表示を残すことがある。条件は後述する。
+| `Starting` / `ProbeUnavailable` / `Stale` / `ReadFailed` | 起動時刻が分かれば「プレイ中」 |
+| `NotRunning` / `ProcessUnavailable` | 表示を解除する |
 
 ### 文字列と画像
 
-ゲームから取得した文字列は、前後の空白と `nobr`・`size` タグを除いて使う。128 UTF-16コード単位を超える文字列は、サロゲートペアを分断しない位置で切り詰める。`State` に複数の情報を入れる場合は、辞書の `activity.stateParts` でつなぐ。表示文が1文字だけの場合は、`FormatDetails()` でゼロ幅スペースを付ける。
+名前・見出し・曲名・クレジットはゲームの表示文字列を使います。送信時に `nobr`・`size` タグと前後の空白を除き、サロゲートペアを分断せず128 UTF-16コード単位以内へ切り詰めます。名前の途中の空白は維持します。1文字の `Details` には、Discordの最小文字数に合わせてゼロ幅スペースを付けます。
 
-キャラクターIDが画像の対応一覧にあり、名前も取得できていれば、`small_image-<キャラクターID>` を使う。大きな画像には `icon-1` を使う。画像ファイルと登録方法は [Discordの画像](maintenance.ja.md#discordの画像) を参照。
+アイドル画像は、取得したIDに対応する登録画像 `small_image-<ID>` を使います。名前からIDを推測しません。メイン画像のキーは `icon-1` です。登録方法は [Discordの画像](maintenance.ja.md#discordの画像) を参照してください。
 
-## 画面遷移中の表示
+## 画面遷移中のちらつきを抑える
 
-画面の切り替え中には画面名や進行状況が一時的に取れなくなることがある。[`PresenceTransition.cs`](../src/GakumasDiscordPresence/PresenceTransition.cs) は、前の表示がある場合に限り、次の条件でその表示を残して更新を待つ。
+画面の切り替え中は、次の画面や進行情報を一時的に取得できないことがあります。[PresenceTransition.cs](../src/GakumasDiscordPresence/PresenceTransition.cs) は、ゲームのローディング状態や画面・試験の段階から遷移を判断し、その間は前の表示を保ちます。
 
-| 理由 | 更新を待つ場面 |
-| --- | --- |
-| `Loading` | `SimpleLoadingView` が表示されている |
-| `ScreenOpening` | シーンやウィンドウのPresenterしか取れず、個別の画面をまだ特定できない |
-| `AuditionUnavailableForSelection` | 直前の試験までの残り期間が返ってきたが、画面・進行段階・選択肢を見ても、その試験を選べる状態ではない |
-| `AuditionNamePending` | 同じ試験の当日に画面が切り替わっており、試験名を表示するための情報がまだ取れていない |
-| `AuditionCompleting` | 試験後のイベント中で、進行データにはまだ同じ試験が残っている |
+- ローディング中、または個別の画面がまだ開いていない場合。
+- 試験名の取得待ちや試験後のイベント中に、古い「当日」「残り期間」の情報が返ってきた場合。
 
-試験の判定には、前回と `ProduceId`・`IdolCardId` が一致するデータだけを使う。別のプロデュースを始めたときに、前の試験情報を引き継がないためである。
+試験の情報を引き継ぐのは、同じプロデュースID・PアイドルIDのときに限ります。別のプロデュースやゲームの再起動では記録をリセットします。
 
-待っている間は、Discordの表示と `lastResult` を変えない。固定秒数では打ち切らず、条件が解消したら更新する。`Stale` や `ReadFailed` になった場合は待つのをやめ、読み取り結果に応じた表示に切り替える。ゲームの起動時刻が変わった場合も、前の表示と試験の記録をリセットする。
+固定秒数の待機は設けていません。遷移条件が解消すれば更新し、`Stale` や `ReadFailed` などの読み取り異常では前の表示を保持し続けず、読み取り状態に応じた表示へ切り替えます。
 
-## 経過時間と再生時間の表示
+## プレイ経過時間と再生バー
 
-[`PlaybackClock.cs`](../src/GakumasDiscordPresence/PlaybackClock.cs) がDiscordへ渡す時刻を計算する。`Playing` ではゲームの起動時刻を使うため、画面が変わってもプレイ経過時間はリセットされない。
+[PlaybackClock.cs](../src/GakumasDiscordPresence/PlaybackClock.cs) は、通常プレイと動画・音楽の時刻を分けて扱います。
 
-ライブ・初星コミュ・メディア動画の `Watching` と、音楽の `Listening` では、再生位置から開始・終了時刻を求める。
+通常プレイではゲームの起動時刻を使うため、画面や表示文が変わっても経過時間はリセットされません。動画・音楽では、再生位置・長さ・速度から開始と終了の時刻を計算します。
 
 ```text
 開始時刻 = 現在時刻 − 再生位置 / 再生速度
 終了時刻 = 現在時刻 ＋ (全体の長さ − 再生位置) / 再生速度
 ```
 
-計算には再生対象のIDが必要で、位置・長さ・速度は有限の数値に限る。位置は0以上かつ全体の長さ未満、速度は正の値でなければならない。再生・停止状態も確認し、条件を満たさなければ再生用の時刻を付けない。
+再生対象のIDと有効な再生データが揃えば、最初の送信からこの時刻を含めます。位置・長さ・速度は有限値で、位置は0以上かつ長さ未満、速度は正の値に限ります。停止中やデータ不足のときは、再生バー用の時刻を送りません。
 
-再生位置が2.5秒以上変わらなければ、再生用の時刻を外す。速度と長さが変わらず、計算し直した開始・終了時刻もそれぞれ前回との差が1.5秒以内なら、前回の時刻を使う。読み取りのタイミングが少しずれただけで、Discordの表示を更新しないようにするためである。
+位置が2.5秒以上変わらない場合も時刻を外します。速度・長さが同じで、計算し直した開始・終了時刻の差がそれぞれ1.5秒以内なら、前の時刻を使います。取得タイミングのわずかなずれによる更新を減らすためです。曲や動画の切り替え、速度・長さの変更、シークで大きくずれた場合は再計算します。
 
-再生対象・速度・長さが変わったときや、シークなどで時刻のずれがこの範囲を超えたときは再計算する。ゲームの再起動時も記録を更新する。
+## 送信とトレイ操作
 
-## 監視・一時停止・送信
+送信にはDiscordRichPresenceを使います。[DiscordPresenceSender.cs](../src/GakumasDiscordPresence/DiscordPresenceSender.cs) は、更新をキューに入れた直後に送信処理へ通知し、次の待機時間まで送信が遅れることを防ぎます。
 
-[`PresenceSession.cs`](../src/GakumasDiscordPresence/PresenceSession.cs) は、`GameStateReader.WatchAsync()` の結果を受け取り、次の順で処理する。
+この通知はライブラリの非公開フィールドを参照するため、依存ライブラリの更新時に検証が必要です。[送信処理の検証](maintenance.ja.md#送信処理の検証) は配布ビルドでも行います。
 
-1. `Activity` で表示内容を作る。
-2. 通常モードでは `PresenceTransition` で更新を待つ必要があるか確認する。
-3. `PlaybackClock` で時刻と画像を付けた `RichPresence` を作る。
-4. 表示文・種類・時刻・キャラクター画像キーを前回の送信内容と比較し、変更があれば送る。
+トレイの「Discord表示を停止」は表示だけを消し、ゲームの状態取得は続けます。再開時は最新の状態を読み直します。停止前の読み取り結果が遅れて届いても再表示しないよう、停止・再開ごとに結果を区別しています。
 
-Stateはファイル変更時と1秒ごとに読み直すため、同じ結果が続くこともある。その場合は送信しない。`RichPresence` が `null` になったときや監視の終了時は、Discordの表示を消す。
+監視とトレイUIは並行して動き、アプリ終了時には両方を終了させてDiscord表示を解除します。
 
-トレイから一時停止するとDiscordの表示を消すが、ゲームの監視は続ける。再開時は再生時刻と画面遷移の記録をリセットし、最新の状態を読み直す。停止前に始めた読み取りの結果が後から表示されないよう、停止・再開のたびに世代番号を更新して古い結果を無視する。
+## 起動とインストール
 
-### Discordの送信キュー
+| プロジェクト | 役割 |
+| --- | --- |
+| [GakumasDiscordPresence](../src/GakumasDiscordPresence/) | 状態監視・Discord送信・トレイUI |
+| [GakumasRpcStartup](../src/GakumasRpcStartup/) | インストール先のRPC本体を起動するランチャー |
+| [GakumasRpcSetup](../src/GakumasRpcSetup/) | インストール・ショートカット・スタートアップ登録 |
+| [GakumasRpcLocalization](../src/GakumasRpcLocalization/) | 翻訳と設定言語の管理 |
 
-送信には `DiscordRichPresence` を使う。[`DiscordPresenceSender.cs`](../src/GakumasDiscordPresence/DiscordPresenceSender.cs) は、`SetPresence()` でキューに追加した後、`queueUpdatedEvent` を通知して待機中の送信処理を起こす。
+セットアップはStateと共通のインストール処理で必要なファイルを保存し、完了後にRPCを起動します。スタートメニューとWindowsのスタートアップにはランチャーを登録します。スタートアップ起動は初回ONで、ユーザーがOFFにした設定はアップデートでも維持します。
 
-`DiscordRichPresence 1.6.1.70` の非公開フィールド `connection` と `queueUpdatedEvent` をリフレクションで参照している。ライブラリ更新時は [`ValidateDiscordSender.ps1`](../tools/ValidateDiscordSender.ps1) で動作を確認する。配布ビルドでもこの検証を実行する。
-
-Discordが受信したかどうかは、`OnPresenceUpdate` のログで確認する。
+ランチャーは自身の保存場所からゲームのインストール先を特定します。RPC本体は同じDiscord Application IDで二重起動しないようにしています。
 
 ## 言語設定
 
-[`LocaleCatalog.cs`](../src/GakumasRpcLocalization/LocaleCatalog.cs) が、アセンブリに埋め込んだ翻訳辞書を読み込む。Discordの定型文は `locales/activity/`、トレイやセットアップの文言は `locales/app/` にある。それぞれ選択した言語を使い、辞書がない側は英語を使う。
+Discordの定型文は `locales/activity/`、トレイ・セットアップなどは `locales/app/` にあります。選択した言語の辞書がない側では英語を使います。ゲームから取得した見出し・名前・クレジットは辞書で翻訳し直しません。
 
-初回はWindowsの表示言語から辞書を選び、対応していなければ英語を使う。簡体字中国語の `zh-Hans` は `zh-CN` の辞書を使う。選択した言語は `%LOCALAPPDATA%\Gakumas RPC DMM\settings.json` に保存する。
+初回はWindowsの表示言語から選び、未対応なら英語を使います。`zh-Hans` は `zh-CN` の辞書を使います。設定は `%LOCALAPPDATA%\Gakumas RPC DMM\settings.json` に保存します。
 
-[`Locale.cs`](../src/GakumasRpcLocalization/Locale.cs) はSmartFormatで `{name}` などの引数と複数形を処理する。書式には辞書の言語設定を使う。ゲームから取得した名前・見出し・クレジットは再翻訳しない。
-
-トレイで言語を変えると、現在の表示に使ったデータで文を作り直す。画像と時刻は変えない。一時停止中や表示がない場合は、次の表示から選んだ言語を使う。翻訳の編集方法は [翻訳ガイド](../locales/README.md) を参照。
-
-## 調査と修正の手順
-
-`GakumasDiscordPresence.exe` のあるフォルダーで実行する。
-
-```powershell
-.\GakumasDiscordPresence.exe '<ゲームのインストール先>' --state
-.\GakumasDiscordPresence.exe '<ゲームのインストール先>'
-.\GakumasDiscordPresence.exe '<ゲームのインストール先>' --screen-title
-```
-
-| 指定 | 出力 |
-| --- | --- |
-| `--state` | Stateの読み取り結果 |
-| ゲームのパスのみ | 通常の表示内容 |
-| `--screen-title` | 前面の画面の見出し `ForegroundTitle` |
-
-いずれも1回だけ読み取り、Discordには送信しない。継続監視時の更新保留も行わない。`--screen-title` は通常の表示文を組み立てず、取得した見出しをそのまま使う。
-
-プロデュース中の更新・保留の理由を調べる場合は、Discordへの接続時に `--trace-produce` を付ける。
-
-```powershell
-.\GakumasDiscordPresence.exe '<ゲームのインストール先>' --discord '<Application ID>' --trace-produce
-```
-
-[`ProduceTransitionTrace.cs`](../src/GakumasDiscordPresence/ProduceTransitionTrace.cs) が、進行状況・表示内容・保留理由をJSONで記録する。結果は `Held` (保留)、`Unchanged` (変更なし)、`Queued` (送信キューへ追加)のいずれか。プロデュース中と、プロデュースを離れたときだけ記録し、前回と同じ内容は省く。
-
-| 症状 | 確認する場所・方法 |
-| --- | --- |
-| 情報が取れない、画面の種類が違う | `--state` と実際の画面を比べ、StateのProbe・モデル・画面分類を確認する |
-| 表示項目や優先順位が違う | `Activity.cs`。ゲームのパスだけを指定して表示内容を確認する |
-| 画面遷移中に表示が戻る・ちらつく | `PresenceTransition.cs`。プロデュース中は `--trace-produce` で保留理由を見る |
-| 再生時間がずれる | `PlaybackClock.cs`。Stateの再生位置・長さ・再生状態と、Discord受信ログの開始・終了時刻を比べる |
-| 定型文が不自然 | `locales/activity/`。辞書を検証し、トレイで言語を切り替えて表示を確認する |
-| 送信から表示までに時間がかかる | トレースの送信記録、`DiscordPresenceSender`、Discord受信ログの順に確認する |
-| スタートアップ起動や更新後の起動に失敗する | `GakumasRpcStartup` と `StartupRegistration`。スタートメニューからの起動と、次回サインイン時の起動を確認する |
+トレイから言語を変えると、画像や時刻を維持したまま表示文を作り直します。辞書の編集と検証は [翻訳ガイド](../locales/README.md) を参照してください。

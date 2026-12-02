@@ -7,7 +7,7 @@
 
 **DMM版学マス** のプレイ状況をリアルタイムでDiscordのアクティビティに表示します。
 
-<img width="1920" height="1080" alt="1" src="https://github.com/user-attachments/assets/a4f53671-8f45-483d-ae4a-82011de1de5d" />
+<img width="1920" height="1080" alt="Discordのアクティビティ表示例" src="https://github.com/user-attachments/assets/a4f53671-8f45-483d-ae4a-82011de1de5d" />
 
 ## 要件
 
@@ -26,7 +26,7 @@
 
 ![タスクトレイのGakumas RPC DMMアイコン](assets/tray.png)
 
-内部の仕組みは [技術解説](docs/architecture.ja.md)、ビルド手順は [ビルドとリリース](docs/maintenance.ja.md) を参照してください。
+開発者向け: [技術解説](docs/architecture.ja.md) / [開発・保守ガイド](docs/maintenance.ja.md)
 
 ## ライセンス
 

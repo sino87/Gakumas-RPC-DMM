@@ -7,8 +7,7 @@ English | [日本語](README.ja.md)
 
 Displays your **Gakumas DMM** game status as Discord activity in real time.
 
-<img width="1920" height="1080" alt="1" src="https://github.com/user-attachments/assets/a4f53671-8f45-483d-ae4a-82011de1de5d" />
-
+<img width="1920" height="1080" alt="Discord activity examples" src="https://github.com/user-attachments/assets/a4f53671-8f45-483d-ae4a-82011de1de5d" />
 
 ## Requirements
 
@@ -27,7 +26,7 @@ The app runs in the system tray. Right-click its icon to pause or resume Discord
 
 ![Gakumas RPC DMM icon in the system tray](assets/tray.png)
 
-See [Architecture](docs/architecture.md) for how it works and [Building and releasing](docs/maintenance.md) for build instructions.
+For developers: [Architecture](docs/architecture.md) / [Development and maintenance](docs/maintenance.md)
 
 ## License
 
