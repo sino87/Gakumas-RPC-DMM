@@ -31,7 +31,7 @@
     "setup.uninstall": "Uninstall",
     "setup.confirmUninstall": "Uninstall Gakumas RPC DMM?",
     "setup.uninstalled": "Uninstalled.",
-    "setup.selectGame": "Change game directory",
+    "setup.selectGame": "Select game directory",
     "setup.enterGame": "Game installation directory",
     "setup.title": "Gakumas RPC DMM Setup",
     "setup.installedVersion": "Installed  {caption}",

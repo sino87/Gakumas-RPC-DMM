@@ -31,7 +31,7 @@
     "setup.uninstall": "卸载",
     "setup.confirmUninstall": "是否卸载 Gakumas RPC DMM？",
     "setup.uninstalled": "已卸载。",
-    "setup.selectGame": "更改游戏安装目录",
+    "setup.selectGame": "指定游戏安装目录",
     "setup.enterGame": "游戏安装目录",
     "setup.title": "Gakumas RPC DMM 安装程序",
     "setup.installedVersion": "已安装  {caption}",
