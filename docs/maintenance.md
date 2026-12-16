@@ -20,7 +20,7 @@ git submodule update --init --recursive
 
 The ZIP is written to `dist/`. Running RPC also requires the .NET 10 Desktop Runtime.
 
-Doorstop and the in-game .NET runtime are downloaded according to `Gakumas-State/build/runtime.json`. See [State's development and maintenance guide](https://github.com/sino87/Gakumas-State/blob/main/docs/maintenance.md) for updates and licensing. RPC's license documents are in [licenses/](../licenses/).
+The build automatically downloads Doorstop, the in-game .NET runtime, and Dobby as specified in `Gakumas-State/build/runtime.json`. See [State's development and maintenance guide](https://github.com/sino87/Gakumas-State/blob/main/docs/maintenance.md) for updates and licensing. RPC's license documents are in [licenses/](../licenses/).
 
 Verify the distribution files from the extracted ZIP directory:
 
@@ -30,13 +30,13 @@ Verify the distribution files from the extracted ZIP directory:
 
 ### Validating the sender
 
-The build runs [ValidateDiscordSender.ps1](../tools/ValidateDiscordSender.ps1) to check immediate sending. The sender uses DiscordRichPresence's private `connection` and `queueUpdatedEvent` fields, so library updates also require validation.
+The sender relies on DiscordRichPresence's private `connection` and `queueUpdatedEvent` fields, so immediate sending needs to be checked when the library is updated. The build includes this check through [ValidateDiscordSender.ps1](../tools/ValidateDiscordSender.ps1).
 
-For a manual check, pass the DLL build-output directory as `-BridgeDirectory`. This must contain `GakumasDiscordPresence.dll`, `DiscordRPC.dll`, and `Newtonsoft.Json.dll`, rather than the single-EXE distribution.
+To run the check manually, pass the directory containing `GakumasDiscordPresence.dll`, `DiscordRPC.dll`, and `Newtonsoft.Json.dll` as `-BridgeDirectory`.
 
 ## Releasing
 
-If State changed, commit and push it first, then record that submodule commit in RPC. Actions checks out the recorded commit for the build.
+If State has changed, commit and push it first, then update RPC's submodule reference to that commit. Actions builds against the State commit recorded in RPC.
 
 Run GitHub Actions' "Build release draft" workflow with a version number to create a draft with the ZIP attached. Review the draft and ZIP before publishing.
 
@@ -56,7 +56,7 @@ Run these commands from the directory containing `GakumasDiscordPresence.exe`:
 | Game directory only | Normal RPC activity |
 | `--screen-title` | Foreground heading, `ForegroundTitle` |
 
-All three read once without sending to Discord. They do not apply the transition holds used during continuous monitoring.
+These commands read state once and print the result without sending anything to Discord. They do not apply the transition holds used during continuous monitoring; use the tracing command below to investigate behavior during transitions.
 
 ### Produce flicker and transmission delays
 
@@ -66,9 +66,9 @@ Exit the tray application before starting this command:
 .\GakumasDiscordPresence.exe '<game-install-directory>' --discord '<Application ID>' --trace-produce
 ```
 
-The trace records progress, activity, and hold reasons as JSON. Outcomes are `Held`, `Unchanged`, or `Queued`. It records during produce and when leaving produce, skipping repeated identical entries.
+This command records progress, activity, and hold reasons as JSON, with each decision marked `Held`, `Unchanged`, or `Queued`. Recording covers produce and the transition out of it, skipping repeated identical entries.
 
-Use the `OnPresenceUpdate` log to check Discord's receipt. This records receipt, not the time at which the profile display changed.
+The `OnPresenceUpdate` log confirms that Discord received an update, but does not indicate when it appeared on the user's profile.
 
 | Issue | Where to look |
 | --- | --- |
@@ -81,7 +81,7 @@ Use the `OnPresenceUpdate` log to check Discord's receipt. This records receipt,
 
 ### Recording in-game transitions
 
-Build with `-IncludeTransitionDiagnostics` to include the Dobby hooking library. If using downloaded ZIPs through `-DependencyDirectory`, place `dobby.zip` alongside the Doorstop and .NET runtime ZIPs.
+Dobby is included in every package for game-shutdown handling. Transition diagnostics remain disabled until explicitly enabled; no diagnostic build option is required. If using downloaded ZIPs through `-DependencyDirectory`, place `dobby.zip` alongside the Doorstop and .NET runtime ZIPs.
 
 See [State's transition diagnostic instructions](https://github.com/sino87/Gakumas-State/blob/main/docs/maintenance.md#recording-screen-transitions) for enabling and recording.
 

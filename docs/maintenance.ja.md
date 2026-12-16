@@ -2,11 +2,11 @@
 
 [English](maintenance.md) | 日本語
 
-RPCをビルドする人、表示や送信の問題を調べる人向けの手順です。処理の流れは [技術解説](architecture.ja.md) を参照してください。
+RPCのビルド方法と、表示・送信の問題を調べる手順をまとめています。処理の流れは [技術解説](architecture.ja.md) を参照してください。
 
 ## ビルド
 
-次のものを用意し、RPCのリポジトリのルートで実行します。
+次の環境を用意し、RPCのリポジトリのルートでコマンドを実行してください。
 
 - Git
 - PowerShell 7.6以降
@@ -20,7 +20,7 @@ git submodule update --init --recursive
 
 ZIPは `dist/` に出力されます。RPCの実行には.NET 10デスクトップ ランタイムも必要です。
 
-Doorstopとゲーム内の.NETランタイムは、`Gakumas-State/build/runtime.json` に従って自動取得します。更新方法とライセンスの扱いは [Stateの開発・保守ガイド](https://github.com/sino87/Gakumas-State/blob/main/docs/maintenance.ja.md) を参照してください。RPC側のライセンス文書は [licenses/](../licenses/) にあります。
+ビルド時には、`Gakumas-State/build/runtime.json` に従ってDoorstop・ゲーム内の.NETランタイム・Dobbyが自動取得されます。更新方法とライセンスの扱いは [Stateの開発・保守ガイド](https://github.com/sino87/Gakumas-State/blob/main/docs/maintenance.ja.md) を参照してください。RPC側のライセンス文書は [licenses/](../licenses/) にあります。
 
 ZIPを展開したフォルダーで、配布ファイルを検証できます。
 
@@ -30,19 +30,19 @@ ZIPを展開したフォルダーで、配布ファイルを検証できます�
 
 ### 送信処理の検証
 
-ビルドは [ValidateDiscordSender.ps1](../tools/ValidateDiscordSender.ps1) で即時送信を検証します。送信処理がDiscordRichPresenceの非公開フィールド `connection`・`queueUpdatedEvent` を使うため、ライブラリ更新時にも確認が必要です。
+送信処理はDiscordRichPresenceの非公開フィールド `connection`・`queueUpdatedEvent` を使っているため、ライブラリを更新するときは即時送信が動作するか確認が必要です。この検証は [ValidateDiscordSender.ps1](../tools/ValidateDiscordSender.ps1) としてビルドにも組み込まれています。
 
-手動で実行する場合は、DLL形式のビルド出力フォルダーを `-BridgeDirectory` に指定します。配布用の単一EXEではなく、`GakumasDiscordPresence.dll`・`DiscordRPC.dll`・`Newtonsoft.Json.dll` があるフォルダーです。
+手動で検証する場合は、`GakumasDiscordPresence.dll`・`DiscordRPC.dll`・`Newtonsoft.Json.dll` があるフォルダーを `-BridgeDirectory` に指定してください。
 
 ## リリース
 
-Stateを変更した場合は、先にState側でコミット・pushし、RPC側にサブモジュールの参照コミットを記録します。Actionsはそのコミットを取得してビルドします。
+Stateを変更した場合は、先にState側でコミット・pushを済ませ、RPC側にサブモジュールの参照コミットを記録してください。Actionsは、RPCに記録されたコミットのStateを取得してビルドする仕組みです。
 
-GitHub Actionsの「Build release draft」にバージョン番号を指定すると、ZIP付きのリリースドラフトを作成します。ドラフトとZIPを確認してから公開してください。
+GitHub Actionsの「Build release draft」にバージョン番号を指定して実行すると、ZIP付きのリリースドラフトが作成されます。ドラフトとZIPを確認してから公開してください。
 
 ## 表示内容を確認する
 
-`GakumasDiscordPresence.exe` のあるフォルダーで実行します。
+次のコマンドは、`GakumasDiscordPresence.exe` のあるフォルダーで実行してください。
 
 ```powershell
 .\GakumasDiscordPresence.exe '<ゲームのインストール先>' --state
@@ -56,7 +56,7 @@ GitHub Actionsの「Build release draft」にバージョン番号を指定す�
 | ゲームのパスのみ | 通常のRPC表示内容 |
 | `--screen-title` | 前面の画面の見出し `ForegroundTitle` |
 
-どれも1回だけ読み取り、Discordには送信しません。継続監視中の遷移による更新保留も行いません。
+いずれも1回だけ読み取って結果を出力するコマンドで、Discordには送信されません。継続監視時の更新保留も適用されないため、遷移中の挙動を調べる場合は次の記録方法を使ってください。
 
 ### プロデュース中のちらつき・送信遅延
 
@@ -66,9 +66,9 @@ GitHub Actionsの「Build release draft」にバージョン番号を指定す�
 .\GakumasDiscordPresence.exe '<ゲームのインストール先>' --discord '<Application ID>' --trace-produce
 ```
 
-進行状況・表示内容・更新を保留した理由をJSONで記録します。結果は `Held` (保留)、`Unchanged` (変更なし)、`Queued` (送信キューへ追加) です。プロデュース中と、そこから離れたときに記録し、同じ内容の繰り返しは省きます。
+この起動方法では、進行状況・表示内容・更新を保留した理由がJSONで記録されます。結果は `Held` (保留)、`Unchanged` (変更なし)、`Queued` (送信キューへ追加) のいずれかです。プロデュース中と、そこから離れるときが記録対象で、同じ内容の繰り返しは省かれます。
 
-Discordの受信は `OnPresenceUpdate` のログで確認します。これはDiscordが受け取った記録で、プロフィールの表示が変わった時刻とは区別します。
+Discordに届いたかどうかは `OnPresenceUpdate` のログで確認できます。ただし、これは受信の記録であり、プロフィールの表示が変わった時刻を表すものではありません。
 
 | 問題 | 確認箇所 |
 | --- | --- |
@@ -81,7 +81,7 @@ Discordの受信は `OnPresenceUpdate` のログで確認します。これはDi
 
 ### ゲーム内の遷移を記録する
 
-`-IncludeTransitionDiagnostics` を付けてビルドすると、フック用ライブラリDobbyを同梱します。取得済みのZIPを `-DependencyDirectory` で指定する場合は、Doorstop・.NETランタイムと一緒に `dobby.zip` も置きます。
+Dobbyはゲーム終了時の制御に使っているため、通常のパッケージにも同梱されています。遷移の診断は明示的に有効にした場合だけ動き、専用のビルドオプションは不要です。取得済みのZIPを `-DependencyDirectory` で指定する場合は、Doorstop・.NETランタイムと一緒に `dobby.zip` も置いてください。
 
 有効化と記録方法は [Stateの画面遷移の調査手順](https://github.com/sino87/Gakumas-State/blob/main/docs/maintenance.ja.md#画面遷移を記録する) を参照してください。
 
