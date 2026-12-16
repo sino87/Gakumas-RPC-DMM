@@ -10,6 +10,7 @@ internal sealed class PresenceSession(
     private readonly object sync = new();
     private PlaybackClock playbackClock = new();
     private PresenceTransition transition = new();
+    private ProduceDisplayContext produceDisplay = new();
     private GameStateReadStatus? lastStatus;
     private RichPresence? lastPresence;
     private GameStateReadResult? lastResult;
@@ -25,6 +26,8 @@ internal sealed class PresenceSession(
             if (finished || paused || lastResult is null || lastPresence is null)
                 return;
             var activity = showScreenTitle ? Activity.FromScreenTitle(lastResult) : Activity.FromReadResult(lastResult);
+            if (!showScreenTitle)
+                activity = produceDisplay.Describe(lastResult, activity);
             if (activity is null)
                 return;
             var presence = new RichPresence
@@ -58,6 +61,7 @@ internal sealed class PresenceSession(
 
             playbackClock = new();
             transition = new();
+            produceDisplay = new();
             Apply(source.Read());
         }
     }
@@ -107,6 +111,11 @@ internal sealed class PresenceSession(
             return;
         }
 
+        if (!showScreenTitle)
+        {
+            produceDisplay.Observe(result, activity);
+            activity = produceDisplay.Describe(result, activity);
+        }
         lastResult = result;
         var presence = playbackClock.CreatePresence(activity, DateTime.UtcNow, result.GameStartedAt);
         if (presence?.Details == lastPresence?.Details && presence?.State == lastPresence?.State &&

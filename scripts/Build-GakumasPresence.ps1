@@ -4,8 +4,7 @@ param(
     [string]$DependencyDirectory,
     [Parameter(Mandatory)][string]$Version,
     [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\dist'),
-    [string]$OfflinePackages,
-    [switch]$IncludeTransitionDiagnostics
+    [string]$OfflinePackages
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,7 +83,7 @@ try {
         Copy-Item -LiteralPath $file.FullName -Destination $package
     }
 
-    Copy-ReaderRuntime $payload $stage $DependencyDirectory ([bool]$IncludeTransitionDiagnostics)
+    Copy-ReaderRuntime $payload $stage $DependencyDirectory
     & (Join-Path $stateRootPath 'scripts\Test-CoreClr.ps1') -RuntimeDirectory (Join-Path $payload 'loader\dotnet') | Out-Host
     Add-PackageLicenses $package $projectRoot 'rpc'
     Write-ReleaseManifest $package 'rpc' $Version $stateCommit

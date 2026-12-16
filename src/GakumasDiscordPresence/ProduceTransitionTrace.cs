@@ -24,7 +24,8 @@ internal sealed class ProduceTransitionTrace(TextWriter writer)
     public void Write(GameStateReadResult result, Activity? candidate, PresenceTransition transition, PresenceDecision decision)
     {
         var state = result.State;
-        var isProducing = state?.SceneKind == GameSceneKind.Produce;
+        var isProducing = state?.SceneKind == GameSceneKind.Produce || state?.Live?.Origin == LiveOrigin.Produce ||
+            state?.Screen?.LiveReady?.Origin == LiveOrigin.Produce;
         if (!isProducing && !wasProducing)
             return;
 
@@ -50,9 +51,14 @@ internal sealed class ProduceTransitionTrace(TextWriter writer)
             ClearedProduceAudition = state?.ClearedProduceAudition,
             IsWin = screen?.AuditionResult?.IsWin,
             result.Loading,
-            CandidateState = isProducing ? candidate?.State : null,
+            CandidateDetails = candidate?.Details,
+            CandidateState = candidate?.State,
+            LiveOrigin = state?.Live?.Origin ?? screen?.LiveReady?.Origin,
+            HasLive = state?.Live is not null,
+            HasLiveReady = screen?.LiveReady is not null,
             ProduceAuditionStage = candidate?.ProduceAuditionStage,
             ProduceCountdownStage = candidate?.ProduceCountdownStage,
+            ProducePendingAuditionStage = candidate?.ProducePendingAuditionStage,
             transition.EnteredAudition,
             transition.HoldReason,
             Decision = decision,

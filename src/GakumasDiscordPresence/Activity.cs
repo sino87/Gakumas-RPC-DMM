@@ -5,6 +5,8 @@ using GakumasGameState;
 
 namespace GakumasDiscordPresence;
 
+internal sealed record ProduceOutcome(string Name, ProduceAuditionKind Kind, string TextKey);
+
 internal sealed partial record Activity(string Details, string? State = null)
 {
     private const int MaxTextLength = 128;
@@ -24,6 +26,8 @@ internal sealed partial record Activity(string Details, string? State = null)
     public string? SmallImageKey { get; private init; }
     internal ProduceAuditionKind? ProduceAuditionStage { get; init; }
     internal ProduceAuditionKind? ProduceCountdownStage { get; init; }
+    internal ProduceAuditionKind? ProducePendingAuditionStage { get; init; }
+    internal ProduceOutcome? ProduceOutcome { get; init; }
 
     public static Activity? FromReadResult(GameStateReadResult result) => result.Status switch
     {
@@ -44,18 +48,17 @@ internal sealed partial record Activity(string Details, string? State = null)
     private static Activity? DescribeGameState(GameState state)
     {
         var screen = state.Screen;
-        if (screen?.ExamReplay is { Origin: ExamReplayOrigin.ProducerRanking } rankingReplay)
-            return new Activity(Text.Get(ProducerRankingKey), FormatState(rankingReplay.CharacterName, Text.Get("activity.replay")))
-                .WithIdol(rankingReplay.CharacterId, rankingReplay.CharacterName);
-        if (screen?.ExamReplay is { Origin: ExamReplayOrigin.ProduceScenarioRanking } scenarioReplay)
-        {
-            var details = GetProduceScenarioRankingTitle(scenarioReplay.Scenario) ?? FormatText(screen.Title);
-            return details is null ? null : new Activity(details,
-                FormatState(scenarioReplay.CharacterName, Text.Get("activity.replay")))
-                .WithIdol(scenarioReplay.CharacterId, scenarioReplay.CharacterName);
-        }
-        if (screen?.ExamReplay is not null)
-            return FromTitle(screen);
+        if (screen?.ExamReplay is { } replay)
+            return replay.Origin switch
+            {
+                ExamReplayOrigin.ProducerRanking => DescribeRankingReplay(Text.Get(ProducerRankingKey), replay),
+                ExamReplayOrigin.ProduceScenarioRanking => DescribeRankingReplay(
+                    GetProduceScenarioRankingTitle(replay.Scenario) ?? FormatText(screen.Title), replay),
+                ExamReplayOrigin.TopsRanking => DescribeRankingReplay(FormatText(replay.TopsTitle), replay),
+                _ => FromTitle(screen),
+            };
+        if (state.SceneKind == GameSceneKind.Tops)
+            return DescribeTopsProgress(state.TopsProgress, screen);
         if (state.Live is { Origin: LiveOrigin.Produce } produceLive)
             return FormatProduceScenario(produceLive.ProduceScenario) is { } liveDetails
                 ? DescribeLivePlayback(liveDetails, produceLive) : null;
@@ -112,8 +115,8 @@ internal sealed partial record Activity(string Details, string? State = null)
         {
             if (screen is { Kind: GameScreenKind.Gasha } or { IsGashaTabChild: true })
                 return new Activity(Text.Get("activity.gasha"));
-            if (DescribeContestNavigation(screen) is { } contestActivity)
-                return contestActivity;
+            if (ScreenCatalog.GetContestSection(screen) is { } contestSection)
+                return DescribeContestNavigation(screen!, contestSection);
             if (GetStorySectionKey(ScreenCatalog.GetStorySection(screen)) is { } storySectionTitle)
                 return new Activity(Text.Get(storySectionTitle));
             if (screen is not null && ScreenCatalog.IsProducePreparation(screen))
@@ -239,13 +242,28 @@ internal sealed partial record Activity(string Details, string? State = null)
         _ => null,
     };
 
-    private static Activity? DescribeContestNavigation(GameScreen? screen) => ScreenCatalog.GetContestSection(screen) switch
+    private static Activity? DescribeRankingReplay(string? details, ExamReplayDetails replay) =>
+        details is null ? null : new Activity(details, FormatState(replay.CharacterName, Text.Get("activity.replay")))
+            .WithIdol(replay.CharacterId, replay.CharacterName);
+
+    private static Activity? DescribeContestNavigation(GameScreen screen, GameScreenSection section) => section switch
     {
-        GameScreenSection.ProducerRanking => DescribeProducerRanking(screen!),
+        GameScreenSection.ProducerRanking => DescribeProducerRanking(screen),
         GameScreenSection.Tower => DescribeTower(screen, isChallenging: false),
         GameScreenSection.Contest => new Activity(Text.Get(ContestKey)),
+        GameScreenSection.Tops => DescribeTopsNavigation(screen),
         _ => null,
     };
+
+    private static Activity? DescribeTopsNavigation(GameScreen screen)
+    {
+        if (FormatText(screen.TopsTitle) is not { } title)
+            return null;
+        var kind = ScreenCatalog.GetTopsPageKind(screen);
+        var state = TopsScreenCatalog.IsPreparation(kind) ? Text.Get("activity.challengePreparation") :
+            TopsScreenCatalog.HasPageTitle(kind) ? FormatText(screen.TopsPageTitle) : null;
+        return new Activity(title, state);
+    }
 
     private static Activity DescribeProducerRanking(GameScreen screen)
     {
@@ -274,6 +292,19 @@ internal sealed partial record Activity(string Details, string? State = null)
         return new Activity(Text.Get(TowerKey), FormatState(character, stage)).WithIdol(id, character);
     }
 
+    private static Activity? DescribeTopsProgress(TopsProgress? progress, GameScreen? screen)
+    {
+        if (progress is null || FormatText(progress.Title) is not { } title)
+            return null;
+        var section = progress is { SectionNumber: > 0 } && FormatText(progress.SectionLabel) is { } label
+            ? $"{label}{progress.SectionNumber}" : null;
+        var phase = FormatText(progress.SectionTypeName);
+        var sectionState = section is null ? null : phase is null ? section : $"{section} {phase}";
+        var step = screen?.Kind == GameScreenKind.TopsResultAnnouncement ? Text.Get("activity.result") : sectionState;
+        return new Activity(title, FormatState(progress.CharacterName, step))
+            .WithIdol(progress.CharacterId, progress.CharacterName);
+    }
+
     private static Activity DescribeProducePreparation(GameScreen screen)
     {
         var preparation = Text.Get("activity.producePreparation");
@@ -292,33 +323,63 @@ internal sealed partial record Activity(string Details, string? State = null)
         var character = FormatText(progress?.IdolCard?.CharacterName);
         var auditionName = FormatText(progress?.AuditionName);
         var clearedAudition = state.ClearedProduceAudition;
-        var isEvaluation = screen?.Kind is GameScreenKind.ProduceEvaluation or GameScreenKind.ProduceResult ||
-            progress?.Phase is ProducePhase.End or ProducePhase.Result or ProducePhase.GuildMission or
-                ProducePhase.EndingCharacterDearnessStory or ProducePhase.DearnessBoost or ProducePhase.Finished;
+        var isEvaluation = IsProduceEvaluationScreen(screen);
         var awaitingScreen = screen?.Presenter is null or ScreenIds.ProduceScene or
             ScreenIds.ProduceWindow;
         var awaitingAuditionName = !isEvaluation && clearedAudition is null && auditionName is null &&
             IsProduceAuditionPending(screen?.Kind, progress?.CurrentAction);
         var upcomingAudition = progress?.NextAudition;
-        var awaitingActionSelection = upcomingAudition is { Remaining: 0 } &&
-            (screen?.Kind != GameScreenKind.ProduceActionSelection || progress?.Phase != ProducePhase.SelectNextStep);
+        var isBeforeAuditionStory = screen?.Presenter == ScreenIds.ScheduleStoryPlayerScreen &&
+            progress?.Phase == ProducePhase.BeforeAuditionRefresh;
+        var isSelectingNextStep = progress?.Phase == ProducePhase.SelectNextStep &&
+            screen?.Kind is GameScreenKind.ProduceActionSelection or GameScreenKind.ProduceScheduleEvent;
+        var awaitingActionSelection = upcomingAudition is { Remaining: 0 } && !isBeforeAuditionStory && !isSelectingNextStep;
         var countdown = awaitingActionSelection ? null : FormatProduceCountdown(upcomingAudition);
+        var isInterval = screen?.Kind == GameScreenKind.ProduceInterval ||
+            screen?.Presenter == ScreenIds.ScheduleStoryPlayerScreen && progress is
+                { Scenario.Kind: ProduceScenarioKind.HatsuboshiIdolFestival, AuditionRound: 2,
+                  Phase: ProducePhase.BeforeAuditionRefresh or ProducePhase.StepAction };
+        var auditionStage = GetProduceAuditionStage(screen, progress);
+        var outcome = screen?.Kind == GameScreenKind.HifAuditionResult && auditionName is not null &&
+            auditionStage is { } resultStage
+            ? new ProduceOutcome(auditionName, resultStage, "activity.result")
+            : clearedAudition is { } completed && FormatText(completed.Name) is { } completedName
+                ? new ProduceOutcome(completedName, completed.Kind, "activity.clear") : null;
         (string? Step, ProduceAuditionKind? Audition, ProduceAuditionKind? Countdown) display = screen?.Kind switch
         {
-            GameScreenKind.ProduceInterval => (Text.Get("activity.interval"), null, null),
-            GameScreenKind.HifAuditionResult => (DescribeAuditionOutcome(auditionName, Text.Get("activity.result")), GetProduceAuditionStage(screen, progress), null),
+            _ when isInterval => (Text.Get("activity.interval"), null, null),
             _ when isEvaluation => (Text.Get("activity.evaluation"), null, null),
-            _ when clearedAudition is { } cleared => (DescribeAuditionOutcome(cleared.Name, Text.Get("activity.clear")), cleared.Kind, null),
+            _ when outcome is { } completedOutcome => (DescribeAuditionOutcome(completedOutcome), completedOutcome.Kind, null),
+            GameScreenKind.HifAuditionResult => (null, auditionStage, null),
+            _ when clearedAudition is { } cleared => (null, cleared.Kind, null),
             _ when awaitingScreen || awaitingAuditionName => (null, null, null),
-            _ when auditionName is not null => (auditionName, GetProduceAuditionStage(screen, progress), null),
+            _ when auditionName is not null => (auditionName, auditionStage, null),
             _ => (countdown, null, countdown is null ? null : upcomingAudition?.Kind),
         };
         return new Activity(details, FormatState(character, display.Step))
         {
             ProduceAuditionStage = display.Audition,
             ProduceCountdownStage = display.Countdown,
+            ProducePendingAuditionStage = isInterval ? upcomingAudition?.Kind :
+                display.Countdown is not null && upcomingAudition is { Remaining: 0 } ? upcomingAudition.Kind : null,
+            ProduceOutcome = outcome,
         }.WithIdol(progress?.IdolCard?.CharacterId ?? progress?.CharacterId, character);
     }
+
+    internal static bool IsProduceEvaluationScreen(GameScreen? screen) =>
+        screen?.Kind is GameScreenKind.ProduceEvaluation or GameScreenKind.ProduceResult;
+
+    internal Activity WithProduceStep(ProduceProgress progress, string? step) => this with
+    {
+        State = FormatState(FormatText(progress.IdolCard?.CharacterName), step),
+        ProduceAuditionStage = null,
+        ProduceCountdownStage = null,
+        ProducePendingAuditionStage = null,
+        ProduceOutcome = null,
+    };
+
+    internal Activity WithProduceOutcome(ProduceProgress progress, ProduceOutcome outcome) =>
+        WithProduceStep(progress, DescribeAuditionOutcome(outcome));
 
     private static ProduceAuditionKind? GetProduceAuditionStage(GameScreen? screen, ProduceProgress? progress)
     {
@@ -339,8 +400,8 @@ internal sealed partial record Activity(string Details, string? State = null)
         _ => action is ProduceAction.AuditionMid1 or ProduceAction.AuditionMid2 or ProduceAction.AuditionFinal,
     };
 
-    private static string? DescribeAuditionOutcome(string? auditionName, string outcome) =>
-        FormatText(auditionName) is { } name ? Text.Format("activity.outcome", new { name, outcome }) : null;
+    private static string DescribeAuditionOutcome(ProduceOutcome result) =>
+        Text.Format("activity.outcome", new { name = result.Name, outcome = Text.Get(result.TextKey) });
 
     private static string? FormatProduceScenario(ProduceScenario? scenario)
     {
@@ -388,6 +449,9 @@ internal sealed partial record Activity(string Details, string? State = null)
 
     private static Activity? DescribeStoryFromSection(GameScreen screen, StoryPlayback story)
     {
+        if (FormatText(screen.TopsTitle) is { } topsTitle)
+            return new Activity(topsTitle, FormatText(story.Title));
+
         if (story.Kind == StoryKind.Main)
             return new Activity(Text.Get(MainStoryKey), FormatState(story.Title))
             {
@@ -435,8 +499,11 @@ internal sealed partial record Activity(string Details, string? State = null)
         return string.IsNullOrEmpty(text) ? null : TruncateText(text);
     }
 
-    private static string? RemoveDisplayMarkup(string? text) => text?.Contains('<') == true
-        ? DisplayMarkup().Replace(text, string.Empty) : text;
+    private static string? RemoveDisplayMarkup(string? text)
+    {
+        text = text?.Replace(@"\n", " ", StringComparison.Ordinal);
+        return text?.Contains('<') == true ? DisplayMarkup().Replace(text, string.Empty) : text;
+    }
 
     [GeneratedRegex(@"</?nobr>|</size>|<size=[+-]?[0-9]+(?:\.[0-9]+)?>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DisplayMarkup();
